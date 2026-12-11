@@ -1,0 +1,906 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'momrejalisha.mas@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'photoURL', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidString(data.name, 1, 120)
+        && isValidString(data.email, 3, 180)
+        && (!('photoURL' in data) || isValidString(data.photoURL, 0, 500))
+        && data.role in ['user', 'admin', 'spectator']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && isValidId(data.uid)
+        && isValidString(data.email, 3, 180)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidPlayerRecord(data) {
+      return data.keys().hasAll(['playerId', 'userId', 'playerName', 'statistics', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['playerId', 'userId', 'playerName', 'profileImage', 'contact', 'statistics', 'createdAt', 'updatedAt'])
+        && isValidId(data.playerId)
+        && isValidId(data.userId)
+        && isValidString(data.playerName, 1, 100)
+        && (!('profileImage' in data) || isValidString(data.profileImage, 0, 500))
+        && (!('contact' in data) || isValidString(data.contact, 0, 100))
+        && data.statistics is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamRecord(data) {
+      return data.keys().hasAll(['teamId', 'userId', 'teamName', 'playerIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['teamId', 'userId', 'teamNumber', 'teamName', 'playerIds', 'playerNames', 'captain', 'createdAt', 'updatedAt'])
+        && isValidId(data.teamId)
+        && isValidId(data.userId)
+        && (!('teamNumber' in data) || data.teamNumber is number)
+        && isValidString(data.teamName, 1, 100)
+        && data.playerIds is list && data.playerIds.size() == 2 && data.playerIds[0] is string && data.playerIds[1] is string
+        && (!('playerNames' in data) || (data.playerNames is list && data.playerNames.size() == 2 && data.playerNames[0] is string))
+        && (!('captain' in data) || isValidString(data.captain, 0, 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchRecord(data) {
+      return data.keys().hasAll(['matchId', 'userId', 'matchType', 'players', 'targetPoints', 'currentStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'matchId', 'userId', 'matchType', 'matchDate', 'scheduleLabel', 'tournamentId', 'fixtureId',
+          'isGrandFinale', 'players', 'teams', 'rounds', 'draftCells', 'currentStarterIndex',
+          'awaitingNextStart', 'targetPoints', 'holdThreshold', 'currentStatus', 'startTime',
+          'endTime', 'finalResults', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.matchId)
+        && isValidId(data.userId)
+        && data.matchType in ['individual', 'rotational_league', 'individual_knockout', 'team_friendly', 'team_knockout']
+        && (!('matchDate' in data) || isValidString(data.matchDate, 0, 40))
+        && (!('scheduleLabel' in data) || isValidString(data.scheduleLabel, 0, 160))
+        && (!('tournamentId' in data) || isValidString(data.tournamentId, 0, 128))
+        && (!('fixtureId' in data) || isValidString(data.fixtureId, 0, 128))
+        && (!('isGrandFinale' in data) || data.isGrandFinale is bool)
+        && data.players is list && data.players.size() == 4 && data.players[0] is map
+        && (!('teams' in data) || (data.teams is list && data.teams.size() <= 4))
+        && (!('rounds' in data) || (data.rounds is list && data.rounds.size() <= 200))
+        && (!('draftCells' in data) || (data.draftCells is list && data.draftCells.size() == 4 && data.draftCells[0] is map))
+        && (!('currentStarterIndex' in data) || (data.currentStarterIndex is number && data.currentStarterIndex >= 0 && data.currentStarterIndex <= 3))
+        && (!('awaitingNextStart' in data) || data.awaitingNextStart is bool)
+        && data.targetPoints is number && data.targetPoints >= 10 && data.targetPoints <= 1000
+        && (!('holdThreshold' in data) || data.holdThreshold in [5, 7, 10])
+        && data.currentStatus in ['scheduled', 'ready', 'live', 'completed', 'postponed', 'cancelled']
+        && (!('startTime' in data) || isValidString(data.startTime, 0, 64))
+        && (!('endTime' in data) || isValidString(data.endTime, 0, 64))
+        && (!('finalResults' in data) || data.finalResults is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScoreHistory(data) {
+      return data.keys().hasAll(['scoreId', 'userId', 'matchId', 'playerId', 'points', 'roundNumber', 'eventType', 'createdAt'])
+        && data.keys().hasOnly(['scoreId', 'userId', 'matchId', 'playerId', 'selectedTiles', 'points', 'roundNumber', 'eventType', 'createdAt'])
+        && isValidId(data.scoreId)
+        && isValidId(data.userId)
+        && isValidId(data.matchId)
+        && isValidString(data.playerId, 1, 128)
+        && (!('selectedTiles' in data) || (data.selectedTiles is list && data.selectedTiles.size() <= 28))
+        && data.points is number && data.points >= 0 && data.points <= 200
+        && data.roundNumber is number && data.roundNumber >= 1 && data.roundNumber <= 500
+        && data.eventType in ['normal', 'mit', 'hold', 'void', 'four_doubles', 'correction']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTournamentRecord(data) {
+      return data.keys().hasAll(['tournamentId', 'userId', 'tournamentName', 'tournamentType', 'totalTeams', 'totalPlayers', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'tournamentId', 'userId', 'tournamentName', 'tournamentType', 'totalTeams', 'totalPlayers',
+          'status', 'rosterLocked', 'grandFinalTarget', 'rulesConfig', 'startDate', 'endDate',
+          'champion', 'runnerUp', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.tournamentId)
+        && isValidId(data.userId)
+        && isValidString(data.tournamentName, 1, 140)
+        && data.tournamentType in ['team_knockout_16', 'team_knockout_8', 'rotational_league_16', 'rotational_league_12', 'rotational_league_8', 'individual_knockout_16', 'individual_knockout_8']
+        && data.totalTeams is number && data.totalTeams >= 2 && data.totalTeams <= 32
+        && data.totalPlayers is number && data.totalPlayers >= 4 && data.totalPlayers <= 64
+        && data.status in ['registration', 'locked', 'active', 'completed']
+        && (!('rosterLocked' in data) || data.rosterLocked is bool)
+        && (!('grandFinalTarget' in data) || (data.grandFinalTarget is number && data.grandFinalTarget >= 10 && data.grandFinalTarget <= 1000))
+        && (!('rulesConfig' in data) || data.rulesConfig is map)
+        && (!('startDate' in data) || isValidString(data.startDate, 0, 40))
+        && (!('endDate' in data) || isValidString(data.endDate, 0, 40))
+        && (!('champion' in data) || isValidString(data.champion, 0, 120))
+        && (!('runnerUp' in data) || isValidString(data.runnerUp, 0, 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRegistrationRecord(data) {
+      return data.keys().hasAll(['registrationId', 'userId', 'tournamentId', 'slotNumber', 'playerNames', 'registrationStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'registrationId', 'userId', 'tournamentId', 'slotNumber', 'teamId', 'teamName',
+          'playerIds', 'playerNames', 'groupName', 'captain', 'registrationStatus', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.registrationId)
+        && isValidId(data.userId)
+        && isValidId(data.tournamentId)
+        && data.slotNumber is number && data.slotNumber >= 1 && data.slotNumber <= 32
+        && (!('teamId' in data) || isValidString(data.teamId, 0, 128))
+        && (!('teamName' in data) || isValidString(data.teamName, 0, 100))
+        && (!('playerIds' in data) || (data.playerIds is list && data.playerIds.size() <= 4))
+        && data.playerNames is list && data.playerNames.size() >= 1 && data.playerNames.size() <= 4 && data.playerNames[0] is string
+        && (!('groupName' in data) || isValidString(data.groupName, 0, 20))
+        && (!('captain' in data) || isValidString(data.captain, 0, 100))
+        && data.registrationStatus in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTournamentRound(data) {
+      return data.keys().hasAll(['roundId', 'userId', 'tournamentId', 'roundNumber', 'matches', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'roundId', 'userId', 'tournamentId', 'roundNumber', 'roundName', 'matches',
+          'qualifiedPlayers', 'eliminatedPlayers', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.roundId)
+        && isValidId(data.userId)
+        && isValidId(data.tournamentId)
+        && data.roundNumber is number && data.roundNumber >= 1 && data.roundNumber <= 20
+        && (!('roundName' in data) || isValidString(data.roundName, 0, 80))
+        && data.matches is list && data.matches.size() <= 64
+        && (!('qualifiedPlayers' in data) || (data.qualifiedPlayers is list && data.qualifiedPlayers.size() <= 32))
+        && (!('eliminatedPlayers' in data) || (data.eliminatedPlayers is list && data.eliminatedPlayers.size() <= 32))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStandingRecord(data) {
+      return data.keys().hasAll(['standingId', 'userId', 'tournamentId', 'playerId', 'totalPoints', 'rankingPoints', 'position', 'updatedAt'])
+        && data.keys().hasOnly(['standingId', 'userId', 'tournamentId', 'playerId', 'totalPoints', 'rankingPoints', 'position', 'tfr', 'updatedAt'])
+        && isValidId(data.standingId)
+        && isValidId(data.userId)
+        && isValidId(data.tournamentId)
+        && isValidString(data.playerId, 1, 128)
+        && data.totalPoints is number
+        && data.rankingPoints is number
+        && data.position is number
+        && (!('tfr' in data) || data.tfr is number)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll(['paymentId', 'userId', 'tournamentId', 'registrationId', 'amount', 'paymentStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'paymentId', 'userId', 'tournamentId', 'registrationId', 'amount', 'upiTransactionId',
+          'screenshot', 'paymentStatus', 'verifiedBy', 'verifiedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.paymentId)
+        && isValidId(data.userId)
+        && isValidId(data.tournamentId)
+        && isValidId(data.registrationId)
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000
+        && (!('upiTransactionId' in data) || isValidString(data.upiTransactionId, 0, 80))
+        && (!('screenshot' in data) || isValidString(data.screenshot, 0, 200000))
+        && data.paymentStatus in ['Unpaid', 'Pending', 'Paid', 'Rejected']
+        && (!('verifiedBy' in data) || isValidString(data.verifiedBy, 0, 128))
+        && (!('verifiedAt' in data) || isValidString(data.verifiedAt, 0, 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReportRecord(data) {
+      return data.keys().hasAll(['reportId', 'userId', 'reportType', 'fileType', 'createdAt'])
+        && data.keys().hasOnly(['reportId', 'userId', 'reportType', 'fileType', 'createdAt'])
+        && isValidId(data.reportId)
+        && isValidId(data.userId)
+        && isValidString(data.reportType, 1, 80)
+        && data.fileType in ['PDF', 'XLSX', 'CSV', 'PRINT']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserSettings(data) {
+      return data.keys().hasAll(['userId', 'language', 'theme', 'wallpaper', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'language', 'theme', 'wallpaper', 'wallpaperOpacity', 'sound', 'vibration', 'holdThreshold', 'adminUpiId', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.language in ['en', 'bn']
+        && data.theme in ['light', 'dark']
+        && data.wallpaper in ['green_felt', 'wooden_table', 'black_cascading', 'blue_tiles']
+        && (!('wallpaperOpacity' in data) || (data.wallpaperOpacity is number && data.wallpaperOpacity >= 15 && data.wallpaperOpacity <= 70))
+        && (!('sound' in data) || data.sound is map)
+        && (!('vibration' in data) || data.vibration is bool)
+        && (!('holdThreshold' in data) || data.holdThreshold in [5, 7, 10])
+        && (!('adminUpiId' in data) || isValidString(data.adminUpiId, 0, 120))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLiveShare(data) {
+      return data.keys().hasAll(['shareId', 'ownerId', 'matchId', 'matchTitle', 'roundNumber', 'status', 'isPublic', 'players', 'updatedAt'])
+        && data.keys().hasOnly(['shareId', 'ownerId', 'matchId', 'matchTitle', 'matchType', 'roundNumber', 'status', 'isPublic', 'viewerCount', 'players', 'updatedAt'])
+        && isValidId(data.shareId)
+        && isValidId(data.ownerId)
+        && isValidId(data.matchId)
+        && isValidString(data.matchTitle, 1, 160)
+        && (!('matchType' in data) || isValidString(data.matchType, 0, 60))
+        && data.roundNumber is number && data.roundNumber >= 1 && data.roundNumber <= 500
+        && data.status in ['live', 'completed']
+        && data.isPublic is bool
+        && (!('viewerCount' in data) || (data.viewerCount is number && data.viewerCount >= 0))
+        && data.players is list && data.players.size() == 4 && data.players[0] is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['auditId', 'userId', 'actorUid', 'action', 'targetPath', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['auditId', 'userId', 'actorUid', 'action', 'targetPath', 'summary', 'createdAt'])
+        && isValidId(data.auditId)
+        && isValidId(data.userId)
+        && isValidId(data.actorUid)
+        && isValidString(data.action, 1, 100)
+        && isValidString(data.targetPath, 1, 200)
+        && isValidString(data.summary, 1, 400)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOnlineRoom(data) {
+      return data.keys().hasAll([
+          'roomId', 'hostUid', 'dealerUid', 'dealerSlot', 'roomTitle', 'status',
+          'holdThreshold', 'targetPoints', 'roundNumber', 'starterSlot', 'turnSlot',
+          'consecutivePasses', 'boardTiles', 'seats', 'participantUids',
+          'pendingFourDoublesCount', 'fourDoublesIgnoredUids',
+          'lastEvent', 'lastEventText', 'roundHistory', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'hostUid', 'dealerUid', 'dealerSlot', 'roomTitle', 'status',
+          'holdThreshold', 'targetPoints', 'roundNumber', 'starterSlot', 'turnSlot',
+          'consecutivePasses', 'leftEnd', 'rightEnd', 'lastPlayedBySlot', 'boardTiles',
+          'seats', 'participantUids', 'pendingFourDoublesCount', 'fourDoublesIgnoredUids',
+          'fourDoublesIgnoredNames', 'lastEvent', 'lastEventText', 'pendingOutcome',
+          'revealedHands', 'roundHistory', 'winnerNames', 'isTieBreakerActive', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.roomId)
+        && isValidId(data.hostUid)
+        && isValidId(data.dealerUid)
+        && data.dealerSlot is number && data.dealerSlot >= 0 && data.dealerSlot <= 3
+        && isValidString(data.roomTitle, 1, 120)
+        && data.status in ['waiting', 'checking_doubles', 'playing', 'round_end', 'completed']
+        && data.holdThreshold in [5, 7, 10]
+        && data.targetPoints is number && data.targetPoints >= 10 && data.targetPoints <= 500
+        && data.roundNumber is number && data.roundNumber >= 0 && data.roundNumber <= 500
+        && data.starterSlot is number && data.starterSlot >= 0 && data.starterSlot <= 3
+        && data.turnSlot is number && data.turnSlot >= 0 && data.turnSlot <= 3
+        && data.consecutivePasses is number && data.consecutivePasses >= 0 && data.consecutivePasses <= 4
+        && (!('leftEnd' in data) || data.leftEnd == null || (data.leftEnd is number && data.leftEnd >= 0 && data.leftEnd <= 6))
+        && (!('rightEnd' in data) || data.rightEnd == null || (data.rightEnd is number && data.rightEnd >= 0 && data.rightEnd <= 6))
+        && (!('lastPlayedBySlot' in data) || data.lastPlayedBySlot == null || (data.lastPlayedBySlot is number && data.lastPlayedBySlot >= 0 && data.lastPlayedBySlot <= 3))
+        && data.boardTiles is list && data.boardTiles.size() <= 28 && (data.boardTiles.size() == 0 || data.boardTiles[0] is map)
+        && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 4 && data.seats[0] is map
+        && data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 4 && data.participantUids[0] is string
+        && data.pendingFourDoublesCount is number && data.pendingFourDoublesCount >= 0 && data.pendingFourDoublesCount <= 4
+        && data.fourDoublesIgnoredUids is list && data.fourDoublesIgnoredUids.size() <= 4 && (data.fourDoublesIgnoredUids.size() == 0 || data.fourDoublesIgnoredUids[0] is string)
+        && (!('fourDoublesIgnoredNames' in data) || (data.fourDoublesIgnoredNames is list && data.fourDoublesIgnoredNames.size() <= 4))
+        && data.lastEvent in ['waiting', 'dealt', 'play', 'pass', 'mit', 'hold', 'void', 'four_doubles', 'four_doubles_ignore', 'match_complete']
+        && isValidString(data.lastEventText, 0, 200)
+        && (!('pendingOutcome' in data) || data.pendingOutcome == null || data.pendingOutcome is map)
+        && (!('revealedHands' in data) || data.revealedHands is map)
+        && data.roundHistory is list && data.roundHistory.size() <= 200 && (data.roundHistory.size() == 0 || data.roundHistory[0] is map)
+        && (!('winnerNames' in data) || (data.winnerNames is list && data.winnerNames.size() <= 4))
+        && (!('isTieBreakerActive' in data) || data.isTieBreakerActive is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOnlineHand(data) {
+      return data.keys().hasAll(['roomId', 'uid', 'slotIndex', 'roundNumber', 'tiles', 'hasFourDoubles', 'fourDoublesDecision', 'updatedAt'])
+        && data.keys().hasOnly(['roomId', 'uid', 'slotIndex', 'roundNumber', 'tiles', 'hasFourDoubles', 'fourDoublesDecision', 'updatedAt'])
+        && isValidId(data.roomId)
+        && isValidId(data.uid)
+        && data.slotIndex is number && data.slotIndex >= 0 && data.slotIndex <= 3
+        && data.roundNumber is number && data.roundNumber >= 1 && data.roundNumber <= 500
+        && data.tiles is list && data.tiles.size() <= 7 && (data.tiles.size() == 0 || data.tiles[0] is string)
+        && data.hasFourDoubles is bool
+        && data.fourDoublesDecision in ['none', 'pending', 'void', 'ignore']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWebRtcSignal(data) {
+      return data.keys().hasAll(['signalId', 'roomId', 'fromUid', 'toUid', 'type', 'signalData', 'createdAt'])
+        && data.keys().hasOnly(['signalId', 'roomId', 'fromUid', 'toUid', 'type', 'signalData', 'createdAt'])
+        && isValidId(data.signalId)
+        && isValidId(data.roomId)
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.type in ['offer', 'answer', 'ice', 'ping']
+        && data.signalData is map
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Users (PII Isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role == 'user' || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoURL', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2. Admins
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // 3. Players
+    match /players/{playerId} {
+      allow get: if isValidId(playerId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(playerId)
+        && isValidPlayerRecord(incoming())
+        && incoming().playerId == playerId
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(playerId)
+        && isValidPlayerRecord(incoming())
+        && incoming().playerId == existing().playerId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().userId) && incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'profileImage', 'contact', 'statistics', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(playerId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 4. Teams
+    match /teams/{teamId} {
+      allow get: if isValidId(teamId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(teamId)
+        && isValidTeamRecord(incoming())
+        && incoming().teamId == teamId
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(teamId)
+        && isValidTeamRecord(incoming())
+        && incoming().teamId == existing().teamId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().userId) && incoming().diff(existing()).affectedKeys().hasOnly(['teamNumber', 'teamName', 'playerIds', 'playerNames', 'captain', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(teamId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 5. Matches (Terminal State Locked once completed)
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidMatchRecord(incoming())
+        && incoming().matchId == matchId
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidMatchRecord(incoming())
+        && incoming().matchId == existing().matchId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(existing().userId)
+            && existing().currentStatus != 'completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'matchDate', 'scheduleLabel', 'tournamentId', 'fixtureId', 'isGrandFinale',
+              'players', 'teams', 'rounds', 'draftCells', 'currentStarterIndex', 'awaitingNextStart',
+              'targetPoints', 'holdThreshold', 'currentStatus', 'startTime', 'endTime',
+              'finalResults', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(matchId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 6. Score History
+    match /scoreHistory/{scoreId} {
+      allow get: if isValidId(scoreId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(scoreId)
+        && isValidScoreHistory(incoming())
+        && incoming().scoreId == scoreId
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && exists(/databases/$(database)/documents/matches/$(incoming().matchId))
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(scoreId) && isValidScoreHistory(incoming());
+      allow delete: if isVerifiedUser() && isValidId(scoreId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 7. Tournaments
+    match /tournaments/{tournamentId} {
+      allow get: if isValidId(tournamentId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(tournamentId)
+        && isValidTournamentRecord(incoming())
+        && incoming().tournamentId == tournamentId
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(tournamentId)
+        && isValidTournamentRecord(incoming())
+        && incoming().tournamentId == existing().tournamentId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'tournamentName', 'status', 'rosterLocked', 'grandFinalTarget', 'rulesConfig',
+            'endDate', 'champion', 'runnerUp', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(tournamentId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 8. Registrations
+    match /registrations/{registrationId} {
+      allow get: if isValidId(registrationId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(registrationId)
+        && isValidRegistrationRecord(incoming())
+        && incoming().registrationId == registrationId
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(registrationId)
+        && isValidRegistrationRecord(incoming())
+        && incoming().registrationId == existing().registrationId
+        && incoming().userId == existing().userId
+        && incoming().tournamentId == existing().tournamentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'slotNumber', 'teamId', 'teamName', 'playerIds', 'playerNames', 'groupName', 'captain', 'registrationStatus', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(registrationId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 9. Tournament Rounds
+    match /tournamentRounds/{roundId} {
+      allow get: if isValidId(roundId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(roundId)
+        && isValidTournamentRound(incoming())
+        && incoming().roundId == roundId
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(roundId)
+        && isValidTournamentRound(incoming())
+        && incoming().roundId == existing().roundId
+        && incoming().userId == existing().userId
+        && incoming().tournamentId == existing().tournamentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'roundName', 'matches', 'qualifiedPlayers', 'eliminatedPlayers', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(roundId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 10. Standings
+    match /standings/{standingId} {
+      allow get: if isValidId(standingId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(standingId)
+        && isValidStandingRecord(incoming())
+        && incoming().standingId == standingId
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(standingId)
+        && isValidStandingRecord(incoming())
+        && incoming().standingId == existing().standingId
+        && incoming().userId == existing().userId
+        && incoming().tournamentId == existing().tournamentId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'totalPoints', 'rankingPoints', 'position', 'tfr', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(standingId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 11. Payments (Admin Verification Enforced)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(paymentId)
+        && isValidPaymentRecord(incoming())
+        && incoming().paymentId == paymentId
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && (incoming().paymentStatus in ['Unpaid', 'Pending'] || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(paymentId)
+        && isValidPaymentRecord(incoming())
+        && incoming().paymentId == existing().paymentId
+        && incoming().userId == existing().userId
+        && incoming().tournamentId == existing().tournamentId
+        && incoming().registrationId == existing().registrationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(existing().userId)
+            && incoming().paymentStatus in ['Unpaid', 'Pending']
+            && !('verifiedBy' in incoming().diff(existing()).affectedKeys())
+            && !('verifiedAt' in incoming().diff(existing()).affectedKeys())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'amount', 'upiTransactionId', 'screenshot', 'paymentStatus', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    // 12. Reports
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidReportRecord(incoming())
+        && incoming().reportId == reportId
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(reportId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 13. Settings
+    match /settings/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserSettings(incoming())
+        && incoming().userId == userId
+        && (isOwner(userId) || isAdmin())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserSettings(incoming())
+        && incoming().userId == existing().userId
+        && (isOwner(userId) || isAdmin())
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // 14. Live Shares (Sanitized Spectator Snapshot, No PII)
+    match /liveShares/{shareId} {
+      allow get: if isValidId(shareId) && (existing().isPublic == true || isOwner(existing().ownerId) || isAdmin());
+      allow list: if resource.data.isPublic == true || (isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrapAdmin()));
+      allow create: if isVerifiedUser()
+        && isValidId(shareId)
+        && isValidLiveShare(incoming())
+        && incoming().shareId == shareId
+        && (incoming().ownerId == request.auth.uid || isAdmin())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(shareId)
+        && isValidLiveShare(incoming())
+        && incoming().shareId == existing().shareId
+        && incoming().ownerId == existing().ownerId
+        && incoming().matchId == existing().matchId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().ownerId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'matchTitle', 'matchType', 'roundNumber', 'status', 'isPublic', 'viewerCount', 'players', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(shareId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // 15. Audit Logs (Append-Only)
+    match /auditLogs/{auditId} {
+      allow get: if isValidId(auditId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(auditId)
+        && isValidAuditLog(incoming())
+        && incoming().auditId == auditId
+        && incoming().actorUid == request.auth.uid
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 16. Online 4-Player Individual Friendly Rooms
+    match /onlineRooms/{roomId} {
+      allow get: if isVerifiedUser() && isValidId(roomId) && (
+        request.auth.uid in existing().participantUids ||
+        (existing().status == 'waiting' && existing().participantUids.size() < 4) ||
+        isAdmin()
+      );
+      allow list: if isVerifiedUser() && (request.auth.uid in resource.data.participantUids || isBootstrapAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidOnlineRoom(incoming())
+        && incoming().roomId == roomId
+        && incoming().hostUid == request.auth.uid
+        && incoming().dealerUid == request.auth.uid
+        && incoming().dealerSlot == 0
+        && incoming().status == 'waiting'
+        && incoming().participantUids.size() == 1
+        && incoming().participantUids[0] == request.auth.uid
+        && incoming().pendingFourDoublesCount == 0
+        && incoming().fourDoublesIgnoredUids.size() == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidOnlineRoom(incoming())
+        && incoming().roomId == existing().roomId
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'completed' && (
+              // Action 1a: Join open waiting room (max 4 friends)
+              (
+                existing().status == 'waiting'
+                && existing().participantUids.size() < 4
+                && !(request.auth.uid in existing().participantUids)
+                && request.auth.uid in incoming().participantUids
+                && incoming().participantUids.size() == existing().participantUids.size() + 1
+                && incoming().dealerUid == existing().dealerUid
+                && incoming().dealerSlot == existing().dealerSlot
+                && incoming().diff(existing()).affectedKeys().hasOnly(['seats', 'participantUids', 'lastEventText', 'updatedAt'])
+              ) ||
+              // Action 1b: Ready toggle or leave waiting room by existing participant
+              (
+                existing().status == 'waiting'
+                && request.auth.uid in existing().participantUids
+                && incoming().dealerUid == existing().dealerUid
+                && incoming().dealerSlot == existing().dealerSlot
+                && incoming().diff(existing()).affectedKeys().hasOnly(['seats', 'participantUids', 'lastEventText', 'updatedAt'])
+              ) ||
+              // Action 2: ONLY current authorized dealer (P1 on Round 1, MIT/HOLD winner on Round 2+) can deal
+              (
+                request.auth.uid == existing().dealerUid
+                && existing().status in ['waiting', 'round_end']
+                && incoming().participantUids == existing().participantUids
+                && incoming().dealerUid == existing().dealerUid
+                && incoming().dealerSlot == existing().dealerSlot
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'roundNumber', 'starterSlot', 'turnSlot', 'consecutivePasses',
+                  'leftEnd', 'rightEnd', 'lastPlayedBySlot', 'boardTiles', 'seats',
+                  'pendingFourDoublesCount', 'fourDoublesIgnoredUids', 'fourDoublesIgnoredNames',
+                  'lastEvent', 'lastEventText', 'pendingOutcome', 'revealedHands', 'updatedAt'
+                ])
+              ) ||
+              // Action 3a: Four-Doubles VOID or IGNORE decision (verified privately against caller's private hand)
+              (
+                existing().status == 'checking_doubles'
+                && request.auth.uid in existing().participantUids
+                && get(/databases/$(database)/documents/onlineRooms/$(roomId)/hands/$(request.auth.uid)).data.roundNumber == existing().roundNumber
+                && get(/databases/$(database)/documents/onlineRooms/$(roomId)/hands/$(request.auth.uid)).data.hasFourDoubles == true
+                && get(/databases/$(database)/documents/onlineRooms/$(roomId)/hands/$(request.auth.uid)).data.fourDoublesDecision == 'pending'
+                && incoming().participantUids == existing().participantUids
+                && incoming().dealerUid == existing().dealerUid
+                && incoming().dealerSlot == existing().dealerSlot
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'pendingFourDoublesCount', 'fourDoublesIgnoredUids', 'fourDoublesIgnoredNames',
+                  'seats', 'lastEvent', 'lastEventText', 'pendingOutcome', 'revealedHands',
+                  'roundHistory', 'updatedAt'
+                ])
+              ) ||
+              // Action 3b: Active gameplay move or pass (strictly restricted to current turn player; 0-0 mandatory first move)
+              (
+                existing().status == 'playing'
+                && request.auth.uid in existing().participantUids
+                && existing().seats[existing().turnSlot].uid == request.auth.uid
+                && incoming().participantUids == existing().participantUids
+                && incoming().dealerUid == existing().dealerUid
+                && incoming().dealerSlot == existing().dealerSlot
+                && (
+                  (existing().boardTiles.size() == 0 && incoming().boardTiles.size() == 1 && incoming().boardTiles[0].tileId == '0-0' && incoming().consecutivePasses == 0) ||
+                  (existing().boardTiles.size() > 0 && incoming().boardTiles.size() >= existing().boardTiles.size())
+                )
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'starterSlot', 'turnSlot', 'consecutivePasses',
+                  'leftEnd', 'rightEnd', 'lastPlayedBySlot', 'boardTiles', 'seats',
+                  'lastEvent', 'lastEventText', 'pendingOutcome', 'revealedHands', 'updatedAt'
+                ])
+              ) ||
+              // Action 3c: Unsettled round-end reveal & settlement (transfers dealerUid to MIT/HOLD winner)
+              (
+                existing().status == 'round_end'
+                && existing().pendingOutcome != null
+                && existing().pendingOutcome.settled == false
+                && request.auth.uid in existing().participantUids
+                && incoming().participantUids == existing().participantUids
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'dealerUid', 'dealerSlot', 'seats', 'lastEvent', 'lastEventText',
+                  'pendingOutcome', 'revealedHands', 'roundHistory', 'winnerNames',
+                  'isTieBreakerActive', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(roomId) && (request.auth.uid == existing().hostUid || isAdmin());
+
+      // 16a. Private 7-tile hands (Master Gate + strict single-owner get)
+      match /hands/{playerUid} {
+        allow get: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(playerUid)
+          && request.auth.uid == playerUid
+          && request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.participantUids;
+        allow list: if false;
+        allow create, update: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(playerUid)
+          && isValidOnlineHand(incoming())
+          && incoming().roomId == roomId
+          && incoming().uid == playerUid
+          && incoming().updatedAt == request.time
+          && (
+            (
+              request.auth.uid == get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.dealerUid
+              && playerUid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.participantUids
+            ) ||
+            (
+              request.auth.uid == playerUid
+              && request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.participantUids
+            )
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(playerUid)
+          && (
+            request.auth.uid == get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.dealerUid ||
+            request.auth.uid == get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid ||
+            isAdmin()
+          );
+      }
+
+      // 16b. WebRTC Voice Signaling (Master Gate + participant-scoped relay)
+      match /signals/{signalId} {
+        allow get: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid)
+          && request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.participantUids;
+        allow list: if isVerifiedUser()
+          && isValidId(roomId)
+          && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid)
+          && request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.participantUids;
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && isValidWebRtcSignal(incoming())
+          && incoming().signalId == signalId
+          && incoming().roomId == roomId
+          && incoming().fromUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.participantUids
+          && incoming().toUid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.participantUids;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && (
+            existing().toUid == request.auth.uid ||
+            existing().fromUid == request.auth.uid ||
+            request.auth.uid == get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid ||
+            isAdmin()
+          );
+      }
+    }
+  }
+}

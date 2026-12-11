@@ -1,0 +1,8 @@
+{
+  "name": "DOMINOS PITTU — Match Scoreboard & Tournament Manager",
+  "description": "Official 28-tile 4-player Domino Pittu Match Scoreboard, Rules Engine, Tournament Manager, Standings, Career Records, and PDF/Excel Reporting Platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

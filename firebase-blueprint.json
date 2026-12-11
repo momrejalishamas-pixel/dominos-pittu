@@ -1,0 +1,418 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and role metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["user", "admin", "spectator"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted admin role marker document keyed by UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 180 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "PlayerRecord": {
+      "title": "PlayerRecord",
+      "description": "Domino Pittu player profile and career statistics.",
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "profileImage": { "type": "string", "maxLength": 500 },
+        "contact": { "type": "string", "maxLength": 100 },
+        "statistics": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["playerId", "userId", "playerName", "statistics", "createdAt", "updatedAt"]
+    },
+    "TeamRecord": {
+      "title": "TeamRecord",
+      "description": "2x2 Team definition with two players and optional captain.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamNumber": { "type": "number" },
+        "teamName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "playerIds": { "type": "array" },
+        "playerNames": { "type": "array" },
+        "captain": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamId", "userId", "teamName", "playerIds", "createdAt", "updatedAt"]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "4-player Individual or 2x2 Team match with round-by-round scores and audit trail.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchType": { "type": "string", "enum": ["individual", "rotational_league", "individual_knockout", "team_friendly", "team_knockout"] },
+        "matchDate": { "type": "string", "maxLength": 40 },
+        "scheduleLabel": { "type": "string", "maxLength": 160 },
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "fixtureId": { "type": "string", "maxLength": 128 },
+        "isGrandFinale": { "type": "boolean" },
+        "players": { "type": "array" },
+        "teams": { "type": "array" },
+        "rounds": { "type": "array" },
+        "draftCells": { "type": "array" },
+        "currentStarterIndex": { "type": "number" },
+        "awaitingNextStart": { "type": "boolean" },
+        "targetPoints": { "type": "number" },
+        "holdThreshold": { "type": "number" },
+        "currentStatus": { "type": "string", "enum": ["scheduled", "ready", "live", "completed", "postponed", "cancelled"] },
+        "startTime": { "type": "string", "maxLength": 64 },
+        "endTime": { "type": "string", "maxLength": 64 },
+        "finalResults": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "userId", "matchType", "players", "targetPoints", "currentStatus", "createdAt", "updatedAt"]
+    },
+    "ScoreHistoryEntry": {
+      "title": "ScoreHistoryEntry",
+      "description": "Per-round tile selection and point audit record.",
+      "type": "object",
+      "properties": {
+        "scoreId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "selectedTiles": { "type": "array" },
+        "points": { "type": "number" },
+        "roundNumber": { "type": "number" },
+        "eventType": { "type": "string", "enum": ["normal", "mit", "hold", "void", "four_doubles", "correction"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scoreId", "userId", "matchId", "playerId", "points", "roundNumber", "eventType", "createdAt"]
+    },
+    "TournamentRecord": {
+      "title": "TournamentRecord",
+      "description": "Isolated tournament container for 2x2 Knockout (16/8), Rotational Mix League (16/12/8), or Individual Knockout (16/8).",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tournamentName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "tournamentType": { "type": "string", "enum": ["team_knockout_16", "team_knockout_8", "rotational_league_16", "rotational_league_12", "rotational_league_8", "individual_knockout_16", "individual_knockout_8"] },
+        "totalTeams": { "type": "number" },
+        "totalPlayers": { "type": "number" },
+        "status": { "type": "string", "enum": ["registration", "locked", "active", "completed"] },
+        "rosterLocked": { "type": "boolean" },
+        "grandFinalTarget": { "type": "number" },
+        "rulesConfig": { "type": "object" },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "champion": { "type": "string", "maxLength": 120 },
+        "runnerUp": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "userId", "tournamentName", "tournamentType", "totalTeams", "totalPlayers", "status", "createdAt", "updatedAt"]
+    },
+    "RegistrationRecord": {
+      "title": "RegistrationRecord",
+      "description": "Tournament participant or 2x2 team registration entry.",
+      "type": "object",
+      "properties": {
+        "registrationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotNumber": { "type": "number" },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "teamName": { "type": "string", "maxLength": 100 },
+        "playerIds": { "type": "array" },
+        "playerNames": { "type": "array" },
+        "groupName": { "type": "string", "maxLength": 20 },
+        "captain": { "type": "string", "maxLength": 100 },
+        "registrationStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["registrationId", "userId", "tournamentId", "slotNumber", "playerNames", "registrationStatus", "createdAt", "updatedAt"]
+    },
+    "TournamentRoundRecord": {
+      "title": "TournamentRoundRecord",
+      "description": "Stage, bracket round, fixtures, and progression state for a tournament.",
+      "type": "object",
+      "properties": {
+        "roundId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roundNumber": { "type": "number" },
+        "roundName": { "type": "string", "maxLength": 80 },
+        "matches": { "type": "array" },
+        "qualifiedPlayers": { "type": "array" },
+        "eliminatedPlayers": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roundId", "userId", "tournamentId", "roundNumber", "matches", "createdAt", "updatedAt"]
+    },
+    "StandingRecord": {
+      "title": "StandingRecord",
+      "description": "Aggregated player or team standing within a tournament.",
+      "type": "object",
+      "properties": {
+        "standingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "totalPoints": { "type": "number" },
+        "rankingPoints": { "type": "number" },
+        "position": { "type": "number" },
+        "tfr": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["standingId", "userId", "tournamentId", "playerId", "totalPoints", "rankingPoints", "position", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "UPI payment submission and admin-verified payment status.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "registrationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "upiTransactionId": { "type": "string", "maxLength": 80 },
+        "screenshot": { "type": "string", "maxLength": 200000 },
+        "paymentStatus": { "type": "string", "enum": ["Unpaid", "Pending", "Paid", "Rejected"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentId", "userId", "tournamentId", "registrationId", "amount", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "ReportRecord": {
+      "title": "ReportRecord",
+      "description": "Exported PDF/Excel/CSV report audit log.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportType": { "type": "string", "maxLength": 80 },
+        "fileType": { "type": "string", "enum": ["PDF", "XLSX", "CSV", "PRINT"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "userId", "reportType", "fileType", "createdAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User workspace appearance, sound, vibration, and game rule preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "language": { "type": "string", "enum": ["en", "bn"] },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "wallpaper": { "type": "string", "enum": ["green_felt", "wooden_table", "black_cascading", "blue_tiles"] },
+        "wallpaperOpacity": { "type": "number" },
+        "sound": { "type": "object" },
+        "vibration": { "type": "boolean" },
+        "holdThreshold": { "type": "number", "enum": [5, 7, 10] },
+        "adminUpiId": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "language", "theme", "wallpaper", "updatedAt"]
+    },
+    "LiveShare": {
+      "title": "LiveShare",
+      "description": "Sanitized live match snapshot for read-only Spectator viewing without exposing PII.",
+      "type": "object",
+      "properties": {
+        "shareId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchTitle": { "type": "string", "maxLength": 160 },
+        "matchType": { "type": "string", "maxLength": 60 },
+        "roundNumber": { "type": "number" },
+        "status": { "type": "string", "enum": ["live", "completed"] },
+        "isPublic": { "type": "boolean" },
+        "viewerCount": { "type": "number" },
+        "players": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shareId", "ownerId", "matchId", "matchTitle", "roundNumber", "status", "isPublic", "players", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable correction and admin action audit record.",
+      "type": "object",
+      "properties": {
+        "auditId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "maxLength": 100 },
+        "targetPath": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["auditId", "userId", "actorUid", "action", "targetPath", "summary", "createdAt"]
+    },
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Real-time 4-player online Individual Friendly Domino Pittu room state.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dealerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dealerSlot": { "type": "number" },
+        "roomTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["waiting", "checking_doubles", "playing", "round_end", "completed"] },
+        "holdThreshold": { "type": "number", "enum": [5, 7, 10] },
+        "targetPoints": { "type": "number" },
+        "roundNumber": { "type": "number" },
+        "starterSlot": { "type": "number" },
+        "turnSlot": { "type": "number" },
+        "consecutivePasses": { "type": "number" },
+        "leftEnd": { "type": "number" },
+        "rightEnd": { "type": "number" },
+        "lastPlayedBySlot": { "type": "number" },
+        "boardTiles": { "type": "array" },
+        "seats": { "type": "array" },
+        "participantUids": { "type": "array" },
+        "pendingFourDoublesCount": { "type": "number" },
+        "fourDoublesIgnoredUids": { "type": "array" },
+        "fourDoublesIgnoredNames": { "type": "array" },
+        "lastEvent": { "type": "string", "enum": ["waiting", "dealt", "play", "pass", "mit", "hold", "void", "four_doubles", "four_doubles_ignore", "match_complete"] },
+        "lastEventText": { "type": "string", "maxLength": 200 },
+        "pendingOutcome": { "type": "object" },
+        "revealedHands": { "type": "object" },
+        "roundHistory": { "type": "array" },
+        "winnerNames": { "type": "array" },
+        "isTieBreakerActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "hostUid", "dealerUid", "dealerSlot", "roomTitle", "status", "holdThreshold", "targetPoints", "roundNumber", "starterSlot", "turnSlot", "consecutivePasses", "boardTiles", "seats", "participantUids", "pendingFourDoublesCount", "fourDoublesIgnoredUids", "lastEvent", "lastEventText", "roundHistory", "createdAt", "updatedAt"]
+    },
+    "OnlinePrivateHand": {
+      "title": "OnlinePrivateHand",
+      "description": "Private 7-tile hand readable strictly by the owning seated player UID.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotIndex": { "type": "number" },
+        "roundNumber": { "type": "number" },
+        "tiles": { "type": "array" },
+        "hasFourDoubles": { "type": "boolean" },
+        "fourDoublesDecision": { "type": "string", "enum": ["none", "pending", "void", "ignore"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "uid", "slotIndex", "roundNumber", "tiles", "hasFourDoubles", "fourDoublesDecision", "updatedAt"]
+    },
+    "WebRtcSignal": {
+      "title": "WebRtcSignal",
+      "description": "Peer-to-peer WebRTC signaling message for room voice chat.",
+      "type": "object",
+      "properties": {
+        "signalId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["offer", "answer", "ice", "ping"] },
+        "signalData": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["signalId", "roomId", "fromUid", "toUid", "type", "signalData", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account and role record."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin role grant records."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerRecord" },
+      "description": "Player career profiles scoped to userId."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/TeamRecord" },
+      "description": "2x2 Team records scoped to userId."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Match scoreboards and results scoped to userId."
+    },
+    "/scoreHistory/{scoreId}": {
+      "schema": { "$ref": "#/entities/ScoreHistoryEntry" },
+      "description": "Per-round score and domino tile logs scoped to userId."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/TournamentRecord" },
+      "description": "Tournament configurations scoped to userId."
+    },
+    "/registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/RegistrationRecord" },
+      "description": "Tournament team/player registrations scoped to userId."
+    },
+    "/tournamentRounds/{roundId}": {
+      "schema": { "$ref": "#/entities/TournamentRoundRecord" },
+      "description": "Tournament round fixtures and progression scoped to userId."
+    },
+    "/standings/{standingId}": {
+      "schema": { "$ref": "#/entities/StandingRecord" },
+      "description": "Tournament standings scoped to userId."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "UPI payment entries requiring Admin verification."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportRecord" },
+      "description": "Generated report logs scoped to userId."
+    },
+    "/settings/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Per-user workspace preferences."
+    },
+    "/liveShares/{shareId}": {
+      "schema": { "$ref": "#/entities/LiveShare" },
+      "description": "Sanitized live spectator scoreboard snapshots."
+    },
+    "/auditLogs/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable correction and admin action logs."
+    },
+    "/onlineRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/OnlineRoom" },
+      "description": "Real-time 4-player online Individual Friendly Domino Pittu rooms."
+    },
+    "/onlineRooms/{roomId}/hands/{playerUid}": {
+      "schema": { "$ref": "#/entities/OnlinePrivateHand" },
+      "description": "Private 7-tile hand per player UID inside an online room."
+    },
+    "/onlineRooms/{roomId}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/WebRtcSignal" },
+      "description": "WebRTC audio signaling messages between seated room participants."
+    }
+  }
+}
